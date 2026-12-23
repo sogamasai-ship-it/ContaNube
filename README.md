@@ -12,15 +12,15 @@ Desarrollo: proyecto propio, construido con apoyo de inteligencia artificial (Cl
 Llevar inventario, ventas y gastos por separado dificulta saber qué hay, qué se debe y qué falta por cobrar. ContaNube centraliza esa información y la sincroniza entre dispositivos.
 
 # Funcionalidades
-Inventario en 4 bodegas, con traslados entre ellas
-Facturas de venta que descuentan el inventario automáticamente
-Ventas de contado o a crédito, con fechas de crédito y de pago
-Descarga de facturas en PDF y Excel
-Gastos, proveedores y préstamos
-Importación y exportación desde Excel o CSV
-Dashboard con gráficas y estado de resultados
-Avisos de productos agotados y recordatorios diarios
-Análisis del negocio con IA (requiere configurar Firebase AI Logic y App Check)
+- Inventario en 4 bodegas, con traslados entre ellas
+- Facturas de venta que descuentan el inventario automáticamente
+- Ventas de contado o a crédito, con fechas de crédito y de pago
+- Descarga de facturas en PDF y Excel
+- Gastos, proveedores y préstamos
+- Importación y exportación desde Excel o CSV
+- Dashboard con gráficas y estado de resultados
+- Avisos de productos agotados y recordatorios diarios
+- Análisis del negocio con IA (requiere configurar Firebase AI Logic y App Check)
 
 # Roles
 Rol	Acceso
