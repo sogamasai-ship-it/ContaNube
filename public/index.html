@@ -25,7 +25,7 @@
      Reemplaza estos valores con los de tu proyecto
      ──────────────────────────────────────────── */
   const firebaseConfig = {
-     apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
+    apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
   authDomain: "contable-48114.firebaseapp.com",
   projectId: "contable-48114",
   storageBucket: "contable-48114.firebasestorage.app",
@@ -418,6 +418,9 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
       <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
     </div>
     <div id="registerFields" style="display:none">
+      <div class="form-group">
+        <label>WhatsApp (con indicativo, ej. 57 300 000 0000)</label><input type="tel" id="authWhats">
+      </div>
       <div class="form-group">
         <label>Nombre completo</label>
         <input type="text" id="authName" placeholder="Tu nombre">
@@ -1113,7 +1116,7 @@ async function doAuth(){
     } else {
       const name = document.getElementById('authName').value.trim() || email.split('@')[0];
       const role = document.getElementById('authRole').value;
-      S.registro = { name, role };
+      S.registro = { name, role, whatsapp: numeroWhats(document.getElementById('authWhats').value) };
       await fb.createUserWithEmailAndPassword(fb.auth, email, pass);
     }
   } catch(e){
@@ -1148,7 +1151,7 @@ window.addEventListener('load', () => {
         if(snap.exists()) perfil = snap.data();
         else {
           const r = S.registro || {};
-          perfil = { name: r.name || user.email.split('@')[0], email: user.email, role: r.role || 'vendor', estado: 'pendiente' };
+          perfil = { name: r.name || user.email.split('@')[0], email: user.email, role: r.role || 'vendor', estado: 'pendiente', whatsapp: r.whatsapp || '' };
           await fb.setDoc(ref, perfil);
         }
       } catch(e){ perfil = null; }
@@ -1383,10 +1386,21 @@ function renderUsuarios(){
   const esc = t => String(t||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   document.getElementById('usuariosTable').innerHTML = S.usuarios.map(u => `<tr>
     <td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role==='admin'?'Administrador':'Vendedor'}</td><td>${esc(u.estado)}</td>
-    <td>${u._id===S.uid ? 'Tu cuenta' : `
+    <td><button class="btn btn-sm" onclick="guardarWhats('${u._id}')"><i class="ti ti-brand-whatsapp"></i> ${numeroWhats(u.whatsapp) || 'Agregar número'}</button> ${u._id===S.uid ? 'Tu cuenta' : `
       <button class="btn btn-sm" onclick="autorizar('${u._id}','admin','activo')">Autorizar admin</button>
       <button class="btn btn-sm" onclick="autorizar('${u._id}','vendor','activo')">Autorizar vendedor</button>
       <button class="btn btn-danger btn-sm" onclick="autorizar('${u._id}','vendor','bloqueado')">Bloquear</button>`}</td></tr>`).join('');
+}
+function numeroWhats(t){
+  const n = String(t||'').replace(/\D/g,'');
+  return n.length === 10 && n[0] === '3' ? '57' + n : n;
+}
+async function guardarWhats(id){
+  if(!requiereAdmin()) return;
+  const t = prompt('Número de WhatsApp (ej. 57 300 000 0000)');
+  if(t === null) return;
+  try { await window._fb.updateDoc(window._fb.doc(window._fb.db,'usuarios',id), { whatsapp: numeroWhats(t) }); toast('Número guardado'); }
+  catch(e){ toast('No se pudo guardar: '+e.message, 'error'); }
 }
 async function autorizar(id, role, estado){
   if(!requiereAdmin()) return;
@@ -1425,6 +1439,14 @@ function renderAlertas(){
   if(venc.length) a.unshift(['red', `Vencidas (${venc.length})`, detalle(venc)]);
   el.style.display = a.length ? 'block' : 'none';
   el.innerHTML = '<div class="card-title">Avisos</div>' + a.map(([c,t,m]) => `<div style="margin-bottom:8px"><span class="badge badge-${c}">${t}</span> ${m}</div>`).join('');
+  if(S.userRole === 'admin'){
+    const plano = h => { const d = document.createElement('textarea'); d.innerHTML = h; return d.value; };
+    const msg = encodeURIComponent(`ContaNube - Avisos ${hoy}\n\n` + a.map(([c,t,m]) => `*${t}*: ${plano(m)}`).join('\n\n'));
+    const admins = S.usuarios.filter(u => u.role==='admin' && u.estado==='activo' && u.whatsapp);
+    el.innerHTML += admins.length
+      ? admins.map(u => `<a class="btn btn-primary btn-sm" style="margin:4px 4px 0 0;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${numeroWhats(u.whatsapp)}?text=${msg}"><i class="ti ti-brand-whatsapp"></i> Enviar a ${esc(u.name)}</a>`).join('')
+      : '<div style="font-size:12px">Agrega el WhatsApp de los administradores en Autorizar usuarios.</div>';
+  }
 }
 
 function setView(v){
