@@ -25,7 +25,7 @@
      Reemplaza estos valores con los de tu proyecto
      ──────────────────────────────────────────── */
   const firebaseConfig = {
-   apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
+    apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
   authDomain: "contable-48114.firebaseapp.com",
   projectId: "contable-48114",
   storageBucket: "contable-48114.firebasestorage.app",
@@ -49,9 +49,12 @@
       const ai = await import(base + "firebase-ai.js");
       if(CLAVE_APPCHECK !== "TU_CLAVE_RECAPTCHA")
         ac.initializeAppCheck(firebaseApp, { provider: new ac.ReCaptchaEnterpriseProvider(CLAVE_APPCHECK), isTokenAutoRefreshEnabled: true });
-      modeloIA = ai.getGenerativeModel(ai.getAI(firebaseApp, { backend: new ai.GoogleAIBackend() }), { model: "gemini-3.8-flash" });
+      const servicio = ai.getAI(firebaseApp, { backend: new ai.GoogleAIBackend() });
+      modeloIA = ["gemini-3.8-flash", "gemini-3.5-flash-lite"].map(m => ai.getGenerativeModel(servicio, { model: m }));
     }
-    return (await modeloIA.generateContent(prompt)).response.text();
+    let fallo;
+    for(const m of modeloIA){ try { return (await m.generateContent(prompt)).response.text(); } catch(e){ fallo = e; } }
+    throw fallo;
   }
 
   window._fb = { preguntarIA, setDoc, getDoc, auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -733,8 +736,6 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
           <div class="form-group"><label>Tipo de gasto *</label>
             <select id="gTipo">
               <option value="gastos_varios">Gastos varios</option>
-              <option value="proveedor">Deuda a proveedor</option>
-              <option value="prestamista">Cuota de préstamo</option>
               <option value="nomina">Nómina / Salarios</option>
               <option value="arriendo">Arriendo</option>
               <option value="servicios">Servicios públicos</option>
@@ -773,6 +774,9 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
           <div class="page-sub">Todos los egresos registrados</div>
         </div>
       </div>
+      <div class="card"><div class="card-title">Pagar a proveedores y préstamos</div><div class="table-wrap"><table>
+        <thead><tr><th>Acreedor</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Estado</th><th>Pago</th></tr></thead>
+        <tbody id="deudasTable"></tbody></table></div></div>
       <div class="metrics-grid">
         <div class="metric-card"><div class="metric-label">Total gastos</div><div class="metric-val red" id="hTotalGastosVal">—</div></div>
         <div class="metric-card"><div class="metric-label">Pendientes</div><div class="metric-val amber" id="hGastosPend">—</div></div>
@@ -817,13 +821,7 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
         </div>
         <div class="form-row">
           <div class="form-group"><label>Concepto / Productos recibidos</label><input id="pvConcepto" placeholder="¿Qué se compró?"></div>
-          <div class="form-group"><label>Estado</label>
-            <select id="pvEstado">
-              <option value="pendiente">Pendiente</option>
-              <option value="parcial">Abono parcial</option>
-              <option value="pagado">Pagado</option>
-            </select>
-          </div>
+          <input type="hidden" id="pvEstado" value="pendiente">
         </div>
         <div class="form-actions"><button class="btn btn-primary" onclick="guardarProveedor()"><i class="ti ti-plus"></i> Registrar deuda</button></div>
       </div>
@@ -1178,16 +1176,16 @@ function subscribeAll(){
   const listen = (colRef, arr, cb) => {
     const unsub = onSnapshot(colRef, snap => {
       arr.length = 0;
-      snap.forEach(d => arr.push({ _id: d.id, ...d.data() }));
+      snap.forEach(d => { const x = { _id: d.id, ...d.data() }; ['fecha','vence','inicio'].forEach(k => { if(x[k]) x[k] = txtFecha(x[k]); }); arr.push(x); });
       cb && cb();
     });
     S.unsubs.push(unsub);
   };
   listen(col('productos'),   S.productos,   () => { renderAlertas(); if(activePage()==='inventario') renderInventario(); populateProductSelect(); populateTrasladoProductSelect(); });
   listen(col('ventas'),      S.ventas,      () => { renderAlertas(); if(activePage()==='ventas') renderVentas(); });
-  if(S.userRole==='admin') listen(col('gastos'),      S.gastos,      () => { renderAlertas(); if(activePage()==='histGastos') renderHistGastos(); });
-  if(S.userRole==='admin') listen(col('proveedores'), S.proveedores, () => { if(activePage()==='proveedores') renderProveedores(); });
-  if(S.userRole==='admin') listen(col('prestamos'),   S.prestamos,   () => { if(activePage()==='prestamistas') renderPrestamos(); });
+  if(S.userRole==='admin') listen(col('gastos'),      S.gastos,      () => { renderDeudas(); if(activePage()==='proveedores') renderProveedores(); if(activePage()==='prestamistas') renderPrestamos(); renderAlertas(); if(activePage()==='histGastos') renderHistGastos(); });
+  if(S.userRole==='admin') listen(col('proveedores'), S.proveedores, () => { renderDeudas(); if(activePage()==='proveedores') renderProveedores(); });
+  if(S.userRole==='admin') listen(col('prestamos'),   S.prestamos,   () => { renderDeudas(); if(activePage()==='prestamistas') renderPrestamos(); });
   if(S.userRole==='admin') listen(col('usuarios'), S.usuarios, () => { renderUsuarios(); renderAlertas(); });
   listen(col('traslados'),   S.traslados,   () => { if(activePage()==='traslados') renderTraslados(); });
 }
@@ -1231,7 +1229,7 @@ function resumenNegocio(){
     mes(v.fecha).ventas += n(v.total); mes(v.fecha).costoVentas += n(v.costoTotal);
     (v.lineas||[]).forEach(l => { const p = porProducto[l.nombre] = porProducto[l.nombre] || {unidades:0,ventas:0}; p.unidades += n(l.cant); p.ventas += n(l.subtotal); });
   });
-  S.gastos.forEach(g => { mes(g.fecha).gastos += n(g.valor); gastosTipo[g.tipo] = n(gastosTipo[g.tipo]) + n(g.valor); });
+  S.gastos.filter(g=>!g.esAbono).forEach(g => { mes(g.fecha).gastos += n(g.valor); gastosTipo[g.tipo] = n(gastosTipo[g.tipo]) + n(g.valor); });
 
   const d = [], agrega = (t, arr) => { if(arr.length) d.push(`${t} (${arr.length}): ${arr.slice(0,10).join(', ')}`); };
   agrega('Stock negativo', S.productos.filter(p=>n(p.stock)<0).map(p=>p.nombre));
@@ -1241,15 +1239,16 @@ function resumenNegocio(){
   agrega('Con stock y sin ninguna venta', S.productos.filter(p=>n(p.stock)>0 && !porProducto[p.nombre]).map(p=>p.nombre));
   agrega('Facturas cuyo total no cuadra con sus productos', S.ventas.filter(v=>Math.abs(n(v.total)-suma(v.lineas||[],l=>n(l.subtotal)))>1).map(v=>`${v.fecha}: ${fmt(v.total)}`));
   agrega('Créditos con más de 30 días', S.ventas.filter(v=>v.estado==='credito' && dias(v.fechaCredito||v.fecha)>30).map(v=>`${v.fechaCredito||v.fecha}: ${fmt(v.total)}`));
-  agrega('Deudas a proveedores vencidas', S.proveedores.filter(p=>p.estado!=='pagado' && p.vence && p.vence<hoy).map(p=>`${p.vence}: ${fmt(p.monto)}`));
+  agrega('Deudas a proveedores vencidas', S.proveedores.filter(p=>saldoDeuda(p,'proveedores')>0 && p.vence && p.vence<hoy).map(p=>`${p.vence}: ${fmt(saldoDeuda(p,'proveedores'))}`));
 
   return { desfases: d, datos: {
     fechaHoy: hoy, porMes, gastosPorTipo: gastosTipo,
     productosMasVendidos: Object.entries(porProducto).sort((a,b)=>b[1].ventas-a[1].ventas).slice(0,15),
-    carteraPorCobrar: suma(S.ventas.filter(v=>v.estado==='credito'), v=>n(v.total)),
-    deudaProveedores: suma(S.proveedores.filter(p=>p.estado!=='pagado'), p=>n(p.monto)),
-    prestamosPendientes: suma(S.prestamos, p=>n(p.cuota)*n(p.meses)),
-    cuotaMensualPrestamos: suma(S.prestamos.filter(p=>n(p.meses)>0), p=>n(p.cuota)),
+    carteraPorCobrar: suma(S.ventas, saldoVenta),
+    abonosADeudas: suma(S.gastos.filter(g=>g.esAbono), g=>n(g.valor)),
+    deudaProveedores: suma(S.proveedores, p=>saldoDeuda(p,'proveedores')),
+    prestamosPendientes: suma(S.prestamos, p=>saldoDeuda(p,'prestamos')),
+    cuotaMensualPrestamos: suma(S.prestamos.filter(p=>saldoDeuda(p,'prestamos')>0), p=>n(p.cuota)),
     inventarioAlCosto: suma(S.productos, p=>n(p.stock)*n(p.costo)),
     numeroProductos: S.productos.length, numeroFacturas: S.ventas.length,
   }};
@@ -1270,6 +1269,58 @@ DATOS: ${JSON.stringify(r.datos)}
 DESFASES DETECTADOS: ${JSON.stringify(r.desfases)}`);
   } catch(e){ out.textContent = 'No se pudo generar el análisis: ' + e.message; }
   btn.disabled = false;
+}
+
+/* ═══ Abonos ═══ */
+function saldoVenta(v){
+  if(v.estado !== 'credito') return 0;
+  return Math.max(0, (Number(v.total)||0) - (v.abonos||[]).reduce((t,a)=>t+(Number(a.valor)||0),0));
+}
+function totalDeuda(d, col){ return col==='prestamos' ? ((Number(d.cuota)||0)*(Number(d.meses)||0) || Number(d.monto)||0) : Number(d.monto)||0; }
+function abonadoDeuda(d){ return S.gastos.filter(g=>g.esAbono && g.refId===d._id).reduce((t,g)=>t+(Number(g.valor)||0),0); }
+function saldoDeuda(d, col){ return d.estado==='pagado' ? 0 : Math.max(0, totalDeuda(d,col) - abonadoDeuda(d)); }
+function badgeDeuda(d, col){
+  const s = saldoDeuda(d,col);
+  return s===0 ? '<span class="badge badge-green">pagado</span>' : abonadoDeuda(d)>0 ? '<span class="badge badge-amber">parcial</span>' : '<span class="badge badge-red">pendiente</span>';
+}
+function renderDeudas(){
+  const tb = document.getElementById('deudasTable');
+  if(!tb) return;
+  const esc = t => String(t||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const filas = [...S.proveedores.map(d=>[d,'proveedores']), ...S.prestamos.map(d=>[d,'prestamos'])];
+  tb.innerHTML = filas.map(([d,col]) => {
+    const total = totalDeuda(d,col), saldo = saldoDeuda(d,col);
+    return `<tr><td><b>${esc(d.nombre)}</b><div style="font-size:11px">${col==='prestamos'?'Préstamo':esc(d.concepto)||'Proveedor'}</div></td>
+      <td>${fmt(total)}</td><td>${fmt(total-saldo)}</td><td>${fmt(saldo)}</td><td>${badgeDeuda(d,col)}</td>
+      <td style="white-space:nowrap">${saldo ? `<button class="btn btn-sm" onclick="pagarDeuda('${col}','${d._id}',false)">Abonar</button>
+        <button class="btn btn-primary btn-sm" onclick="pagarDeuda('${col}','${d._id}',true)">Pago total</button>` : '—'}</td></tr>`;
+  }).join('') || '<tr><td colspan="6">No hay deudas registradas.</td></tr>';
+}
+function pedirValor(saldo){
+  const t = prompt(`Saldo: ${fmt(saldo)}\n¿Cuánto se abona? (solo números)`);
+  if(t === null) return 0;
+  const v = Number(t.replace(/[$.\s]/g,''));
+  if(!(v > 0) || v > saldo){ toast('Escribe un valor entre 1 y el saldo', 'error'); return 0; }
+  return v;
+}
+async function pagarDeuda(col, id, total){
+  if(!requiereAdmin()) return;
+  const d = S[col].find(x=>x._id===id); if(!d) return;
+  const saldo = saldoDeuda(d,col);
+  const valor = total ? (confirm(`¿Registrar pago total de ${fmt(saldo)} a ${d.nombre}?`) ? saldo : 0) : pedirValor(saldo);
+  if(!valor) return;
+  await fbAdd('gastos', { tipo: col==='prestamos'?'prestamista':'proveedor', fecha: today(), valor, proveedor: d.nombre,
+    concepto: (valor===saldo?'Pago total':'Abono')+' a '+d.nombre, estado:'pagado', notas:'', esAbono:true, refId:id });
+  toast('Pago registrado');
+}
+async function abonarFactura(id){
+  const v = S.ventas.find(x=>x._id===id); if(!v) return;
+  const saldo = saldoVenta(v), valor = pedirValor(saldo);
+  if(!valor) return;
+  const cambios = { abonos: [...(v.abonos||[]), { fecha: today(), valor }] };
+  if(valor === saldo) Object.assign(cambios, { estado:'pagada', fechaPago: today(), fechaCredito: v.fechaCredito || v.fecha || null });
+  try { await window._fb.updateDoc(window._fb.doc(window._fb.db,'ventas',id), cambios); toast('Abono registrado'); }
+  catch(e){ toast('No se pudo registrar: '+e.message, 'error'); }
 }
 
 function renderUsuarios(){
@@ -1305,7 +1356,7 @@ function renderAlertas(){
   if(bajos.length) a.push(['amber', `Por agotarse (${bajos.length})`, lista(bajos)]);
   if(!S.ventas.some(v => v.fecha === hoy)) a.push(['blue', 'Recordatorio', 'Hoy no hay facturas de venta registradas.']);
   if(S.userRole === 'admin' && !S.gastos.some(g => g.fecha === hoy)) a.push(['blue', 'Recordatorio', 'Hoy no hay gastos registrados.']);
-  if(creditos.length) a.push(['amber', 'Por cobrar', `${creditos.length} factura(s) a crédito por ${fmt(creditos.reduce((t,v)=>t+(Number(v.total)||0),0))}`]);
+  if(creditos.length) a.push(['amber', 'Por cobrar', `${creditos.length} factura(s) a crédito por ${fmt(creditos.reduce((t,v)=>t+saldoVenta(v),0))}`]);
   el.style.display = a.length ? 'block' : 'none';
   el.innerHTML = '<div class="card-title">Avisos</div>' + a.map(([c,t,m]) => `<div style="margin-bottom:8px"><span class="badge badge-${c}">${t}</span> ${m}</div>`).join('');
 }
@@ -1734,6 +1785,7 @@ function txt(v){ return v !== undefined && v !== null ? String(v).trim() : ''; }
 function numCampo(v){ const n = v !== undefined && v !== '' ? Number(v) : 0; return isNaN(n) ? 0 : n; }
 function txtFecha(v){
   if(!v) return '';
+  if(Number(v) > 20000 && Number(v) < 80000) return new Date((Math.floor(Number(v)) - 25569) * 86400000).toISOString().split('T')[0];
   if(v instanceof Date) return v.toISOString().split('T')[0];
   return String(v).trim();
 }
@@ -2154,7 +2206,8 @@ function renderVentas(){
       <td>${(v.lineas||[]).length} item(s)</td>
       <td style="color:var(--green-dark);font-weight:600">${fmt(v.total)}</td>
       <td>${badgeEstado}<div style="font-size:11px;color:var(--gray-400);white-space:nowrap">${v.fechaCredito?'Crédito: '+v.fechaCredito+'<br>':''}${v.fechaPago?'Pago: '+v.fechaPago:''}</div></td>
-      <td>${botonMarcarPagada}</td>
+      <td>${esCredito ? `<div style="font-size:11px;white-space:nowrap">Abonado ${fmt(v.total-saldoVenta(v))} · Debe ${fmt(saldoVenta(v))}</div>
+        <button class="btn btn-sm" onclick="abonarFactura('${v._id}')">Abonar</button> ` : ''}${botonMarcarPagada}</td>
       <td><button class="btn btn-sm" onclick="descargarFacturaPorIndice(${i})" title="Descargar factura"><i class="ti ti-download"></i></button></td>
       <td>${S.userRole==='admin' ? `<button class="btn btn-danger btn-sm" onclick="eliminarFacturaPorIndice(${i})" title="Eliminar factura"><i class="ti ti-trash"></i></button>` : ''}</td>
     </tr>`;
@@ -2174,7 +2227,7 @@ async function marcarFacturaPagada(i){
 
   setLoading(true, 'Actualizando estado...');
   try {
-    await window._fb.updateDoc(window._fb.doc(window._fb.db, 'ventas', venta._id), { estado: 'pagada', fechaPago: today(), fechaCredito: venta.fechaCredito || venta.fecha || null });
+    await window._fb.updateDoc(window._fb.doc(window._fb.db, 'ventas', venta._id), { estado: 'pagada', abonos: [...(venta.abonos||[]), { fecha: today(), valor: saldoVenta(venta) }], fechaPago: today(), fechaCredito: venta.fechaCredito || venta.fecha || null });
     setLoading(false);
     toast(`Factura #${numFactura} marcada como pagada`);
   } catch(err){
@@ -2208,6 +2261,7 @@ async function guardarGasto(){
 }
 
 function renderHistGastos(){
+  renderDeudas();
   const tb = document.getElementById('gastosTable');
   if(!S.gastos.length){
     tb.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="ti ti-file-invoice"></i>Sin gastos registrados.</div></td></tr>';
@@ -2260,9 +2314,9 @@ function renderProveedores(){
     <td><input type="checkbox" class="rowChk" data-id="${p._id}" onclick="onRowCheck('pvTable')"></td>
     <td style="font-weight:500">${p.nombre}</td>
     <td>${p.concepto||'—'}</td>
-    <td style="color:var(--red-dark);font-weight:600">${fmt(p.monto)}</td>
+    <td style="color:var(--red-dark);font-weight:600">${fmt(p.monto)}<div style="font-size:11px">Saldo: ${fmt(saldoDeuda(p,'proveedores'))}</div></td>
     <td>${p.vence||'—'}</td>
-    <td><span class="badge ${p.estado==='pagado'?'badge-green':p.estado==='parcial'?'badge-amber':'badge-red'}">${p.estado}</span></td>
+    <td>${badgeDeuda(p,'proveedores')}</td>
     <td><button class="btn btn-danger btn-sm" onclick="fbDel('proveedores','${p._id}').then(()=>toast('Eliminado'))"><i class="ti ti-trash"></i></button></td>
   </tr>`).join('');
 }
@@ -2294,8 +2348,8 @@ function renderPrestamos(){
     <td style="font-weight:500">${p.nombre}</td>
     <td>${fmt(p.monto)}</td>
     <td>${fmt(p.cuota)}</td>
-    <td>${p.meses||0} meses</td>
-    <td style="color:var(--red-dark);font-weight:600">${fmt((p.cuota||0)*(p.meses||0))}</td>
+    <td>${p.cuota ? Math.ceil(saldoDeuda(p,'prestamos')/p.cuota) : (p.meses||0)} meses</td>
+    <td style="color:var(--red-dark);font-weight:600">${fmt(saldoDeuda(p,'prestamos'))}</td>
     <td><button class="btn btn-danger btn-sm" onclick="fbDel('prestamos','${p._id}').then(()=>toast('Eliminado'))"><i class="ti ti-trash"></i></button></td>
   </tr>`).join('');
 }
@@ -2308,13 +2362,13 @@ function destroyChart(id){ if(S.charts[id]){ S.charts[id].destroy(); delete S.ch
 function renderDashboard(){
   const ingresos    = S.ventas.reduce((s,v) => s+(Number(v.total)||0), 0);
   const costoVentas = S.ventas.reduce((s,v) => s+(Number(v.costoTotal)||0), 0);
-  const gastosOp    = S.gastos.reduce((s,g) => s+(Number(g.valor)||0), 0);
+  const gastosOp = S.gastos.filter(g=>!g.esAbono).reduce((t,g)=>t+(Number(g.valor)||0),0);
   const utilidad    = ingresos - costoVentas - gastosOp;
-  const deudaProv   = S.proveedores.filter(p=>p.estado!=='pagado').reduce((s,p)=>s+(Number(p.monto)||0),0);
-  const deudaPrest  = S.prestamos.reduce((s,p)=>s+(Number(p.cuota)||0)*(Number(p.meses)||0),0);
+  const deudaProv = S.proveedores.reduce((t,p)=>t+saldoDeuda(p,'proveedores'),0);
+  const deudaPrest = S.prestamos.reduce((t,p)=>t+saldoDeuda(p,'prestamos'),0);
   const gastPend    = S.gastos.filter(g=>g.estado!=='pagado').reduce((s,g)=>s+(Number(g.valor)||0),0);
   const totalDeudas = deudaProv + deudaPrest + gastPend;
-  const carteraPorCobrar = S.ventas.filter(v=>v.estado==='credito').reduce((s,v)=>s+(Number(v.total)||0),0);
+  const carteraPorCobrar = S.ventas.reduce((t,v)=>t+saldoVenta(v),0);
 
   document.getElementById('dIngresos').textContent = fmt(ingresos);
   document.getElementById('dGastos').textContent   = fmt(gastosOp + costoVentas);
@@ -2347,7 +2401,7 @@ function renderDashboard(){
   });
 
   const gPorTipo = {};
-  S.gastos.forEach(g => {
+  S.gastos.filter(g=>!g.esAbono).forEach(g => {
     const k = tipoLabel[g.tipo]||g.tipo;
     gPorTipo[k] = (gPorTipo[k]||0)+(Number(g.valor)||0);
   });
@@ -2602,11 +2656,11 @@ function descargarFacturasMasivoExcel(){
 function renderReportes(){
   const ingresos    = S.ventas.reduce((s,v)=>s+(Number(v.total)||0),0);
   const costoVentas = S.ventas.reduce((s,v)=>s+(Number(v.costoTotal)||0),0);
-  const gastosOp    = S.gastos.reduce((s,g)=>s+(Number(g.valor)||0),0);
+  const gastosOp = S.gastos.filter(g=>!g.esAbono).reduce((t,g)=>t+(Number(g.valor)||0),0);
   const utBruta     = ingresos - costoVentas;
   const utNeta      = utBruta - gastosOp;
-  const deudaProv   = S.proveedores.filter(p=>p.estado!=='pagado').reduce((s,p)=>s+(Number(p.monto)||0),0);
-  const deudaPrest  = S.prestamos.reduce((s,p)=>(s+(Number(p.cuota)||0)*(Number(p.meses)||0)),0);
+  const deudaProv = S.proveedores.reduce((t,p)=>t+saldoDeuda(p,'proveedores'),0);
+  const deudaPrest = S.prestamos.reduce((t,p)=>t+saldoDeuda(p,'prestamos'),0);
   const gastPend    = S.gastos.filter(g=>g.estado!=='pagado').reduce((s,g)=>s+(Number(g.valor)||0),0);
   const invCosto    = S.productos.reduce((s,p)=>s+(Number(p.stock)||0)*(Number(p.costo)||0),0);
   const invVenta    = S.productos.reduce((s,p)=>s+(Number(p.stock)||0)*(Number(p.precio)||0),0);
