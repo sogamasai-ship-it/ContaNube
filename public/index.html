@@ -25,7 +25,7 @@
      Reemplaza estos valores con los de tu proyecto
      ──────────────────────────────────────────── */
   const firebaseConfig = {
-    apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
+     apiKey: "AIzaSyAqZ0OMmrIvRy8DgB34oenWr81AXKjjnd8",
   authDomain: "contable-48114.firebaseapp.com",
   projectId: "contable-48114",
   storageBucket: "contable-48114.firebasestorage.app",
@@ -668,6 +668,8 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
             </select>
           </div>
           <div class="form-group"><label>Notas / Observaciones</label><input id="vNotas" placeholder="Opcional"></div>
+          <div class="form-group"><label>Frecuencia de las cuotas</label><select id="vFrec"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (cada 15 días)</option><option value="diaria">Diaria</option></select></div>
+          <div class="form-group"><label>Número de cuotas (si es a crédito)</label><input id="vCuotas" type="number" min="1" value="1"></div>
         </div>
         <div class="divider"></div>
         <div class="card-title">Agregar productos</div>
@@ -688,6 +690,7 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
           <span style="font-size:13px;color:var(--gray-400)">Total factura:</span>
           <span style="font-size:20px;font-weight:600;color:var(--green-dark)" id="ventaTotal">$0</span>
         </div>
+        <div id="vCalculo" style="font-weight:600;margin-top:8px"></div>
         <div class="form-actions">
           <button class="btn" onclick="goPage('ventas')">Cancelar</button>
           <button class="btn btn-primary" onclick="guardarVenta()"><i class="ti ti-device-floppy"></i> Guardar factura</button>
@@ -817,12 +820,16 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
         <div class="form-row-3">
           <div class="form-group"><label>Proveedor *</label><input id="pvNombre" placeholder="Nombre del proveedor"></div>
           <div class="form-group"><label>Monto ($) *</label><input id="pvMonto" type="number" placeholder="0"></div>
-          <div class="form-group"><label>Fecha vencimiento</label><input id="pvVence" type="date"></div>
+          <div class="form-group"><label>Vence la primera cuota (opcional)</label><input id="pvVence" type="date"></div>
         </div>
         <div class="form-row">
           <div class="form-group"><label>Concepto / Productos recibidos</label><input id="pvConcepto" placeholder="¿Qué se compró?"></div>
           <input type="hidden" id="pvEstado" value="pendiente">
         </div>
+        <div class="form-row"><div class="form-group"><label>Fecha de creación</label><input id="pvFecha" type="date"></div>
+          <div class="form-group"><label>Frecuencia de las cuotas</label><select id="pvFrec"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (cada 15 días)</option><option value="diaria">Diaria</option></select></div>
+          <div class="form-group"><label>Número de cuotas</label><input id="pvCuotas" type="number" min="1" value="1"></div></div>
+        <div id="pvCalculo" style="font-weight:600;margin-top:8px"></div>
         <div class="form-actions"><button class="btn btn-primary" onclick="guardarProveedor()"><i class="ti ti-plus"></i> Registrar deuda</button></div>
       </div>
       <div class="card">
@@ -862,11 +869,13 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
           <div class="form-group"><label>Monto prestado ($) *</label><input id="prMonto" type="number" placeholder="0"></div>
         </div>
         <div class="form-row-3">
-          <div class="form-group"><label>Cuota mensual ($)</label><input id="prCuota" type="number" placeholder="0"></div>
-          <div class="form-group"><label>Meses restantes</label><input id="prMeses" type="number" placeholder="0"></div>
-          <div class="form-group"><label>Fecha inicio</label><input id="prInicio" type="date"></div>
+          <div class="form-group"><label>Valor de cada cuota ($)</label><input id="prCuota" type="number" placeholder="0"></div>
+          <div class="form-group"><label>Frecuencia de las cuotas</label><select id="prFrec"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (cada 15 días)</option><option value="diaria">Diaria</option></select></div>
+          <div class="form-group"><label>Número de cuotas pendientes</label><input id="prMeses" type="number" placeholder="0"></div>
+          <div class="form-group"><label>Fecha de creación</label><input id="prInicio" type="date"></div>
         </div>
         <div class="form-group"><label>Notas</label><input id="prNotas" placeholder="Tasa de interés, condiciones, etc."></div>
+        <div id="prCalculo" style="font-weight:600;margin-top:8px"></div>
         <div class="form-actions"><button class="btn btn-primary" onclick="guardarPrestamo()"><i class="ti ti-plus"></i> Registrar préstamo</button></div>
       </div>
       <div class="card">
@@ -884,7 +893,7 @@ input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-colo
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th style="width:32px"><input type="checkbox" onclick="toggleSelectAll('prTable',this)"></th><th>Prestamista</th><th>Monto original</th><th>Cuota/mes</th><th>Meses restantes</th><th>Total pendiente</th><th></th></tr></thead>
+            <thead><tr><th style="width:32px"><input type="checkbox" onclick="toggleSelectAll('prTable',this)"></th><th>Prestamista</th><th>Monto original</th><th>Cuota</th><th>Cuotas restantes</th><th>Total pendiente</th><th></th></tr></thead>
             <tbody id="prTable"></tbody>
           </table>
         </div>
@@ -1184,8 +1193,8 @@ function subscribeAll(){
   listen(col('productos'),   S.productos,   () => { renderAlertas(); if(activePage()==='inventario') renderInventario(); populateProductSelect(); populateTrasladoProductSelect(); });
   listen(col('ventas'),      S.ventas,      () => { renderAlertas(); if(activePage()==='ventas') renderVentas(); });
   if(S.userRole==='admin') listen(col('gastos'),      S.gastos,      () => { renderDeudas(); if(activePage()==='proveedores') renderProveedores(); if(activePage()==='prestamistas') renderPrestamos(); renderAlertas(); if(activePage()==='histGastos') renderHistGastos(); });
-  if(S.userRole==='admin') listen(col('proveedores'), S.proveedores, () => { renderDeudas(); if(activePage()==='proveedores') renderProveedores(); });
-  if(S.userRole==='admin') listen(col('prestamos'),   S.prestamos,   () => { renderDeudas(); if(activePage()==='prestamistas') renderPrestamos(); });
+  if(S.userRole==='admin') listen(col('proveedores'), S.proveedores, () => { renderAlertas(); renderDeudas(); if(activePage()==='proveedores') renderProveedores(); });
+  if(S.userRole==='admin') listen(col('prestamos'),   S.prestamos,   () => { renderAlertas(); renderDeudas(); if(activePage()==='prestamistas') renderPrestamos(); });
   if(S.userRole==='admin') listen(col('usuarios'), S.usuarios, () => { renderUsuarios(); renderAlertas(); });
   listen(col('traslados'),   S.traslados,   () => { if(activePage()==='traslados') renderTraslados(); });
 }
@@ -1239,7 +1248,7 @@ function resumenNegocio(){
   agrega('Con stock y sin ninguna venta', S.productos.filter(p=>n(p.stock)>0 && !porProducto[p.nombre]).map(p=>p.nombre));
   agrega('Facturas cuyo total no cuadra con sus productos', S.ventas.filter(v=>Math.abs(n(v.total)-suma(v.lineas||[],l=>n(l.subtotal)))>1).map(v=>`${v.fecha}: ${fmt(v.total)}`));
   agrega('Créditos con más de 30 días', S.ventas.filter(v=>v.estado==='credito' && dias(v.fechaCredito||v.fecha)>30).map(v=>`${v.fechaCredito||v.fecha}: ${fmt(v.total)}`));
-  agrega('Deudas a proveedores vencidas', S.proveedores.filter(p=>saldoDeuda(p,'proveedores')>0 && p.vence && p.vence<hoy).map(p=>`${p.vence}: ${fmt(saldoDeuda(p,'proveedores'))}`));
+  agrega('Deudas a proveedores vencidas', S.proveedores.filter(p=>planDeuda(p,'proveedores')?.fecha<hoy).map(p=>`${planDeuda(p,'proveedores').fecha}: ${fmt(planDeuda(p,'proveedores').vencido)}`));
 
   return { desfases: d, datos: {
     fechaHoy: hoy, porMes, gastosPorTipo: gastosTipo,
@@ -1248,7 +1257,7 @@ function resumenNegocio(){
     abonosADeudas: suma(S.gastos.filter(g=>g.esAbono), g=>n(g.valor)),
     deudaProveedores: suma(S.proveedores, p=>saldoDeuda(p,'proveedores')),
     prestamosPendientes: suma(S.prestamos, p=>saldoDeuda(p,'prestamos')),
-    cuotaMensualPrestamos: suma(S.prestamos.filter(p=>saldoDeuda(p,'prestamos')>0), p=>n(p.cuota)),
+    cuotaMensualPrestamos: suma(S.prestamos.filter(p=>saldoDeuda(p,'prestamos')>0), p=>n(p.cuota)*(p.frecuencia==='diaria'?30:p.frecuencia==='quincenal'?2:1)),
     inventarioAlCosto: suma(S.productos, p=>n(p.stock)*n(p.costo)),
     numeroProductos: S.productos.length, numeroFacturas: S.ventas.length,
   }};
@@ -1270,6 +1279,35 @@ DESFASES DETECTADOS: ${JSON.stringify(r.desfases)}`);
   } catch(e){ out.textContent = 'No se pudo generar el análisis: ' + e.message; }
   btn.disabled = false;
 }
+
+/* ═══ Cuotas y vencimientos ═══ */
+function sumarMeses(f, m){
+  const [y,mo,d] = f.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, mo+m, 0)).getUTCDate();
+  return new Date(Date.UTC(y, mo-1+m, Math.min(d,ultimo))).toISOString().split('T')[0];
+}
+function fechaCuota(f, k, frec){
+  return frec==='diaria' ? sumarDias(f,k) : frec==='quincenal' ? sumarDias(f,15*k) : sumarMeses(f,k);
+}
+function sumarDias(f, n){ return new Date(Date.parse(f) + n*86400000).toISOString().split('T')[0]; }
+function plan(total, saldo, n, primera, frec){
+  if(!saldo || !total || !/^\d{4}-\d{2}-\d{2}$/.test(primera||'')) return null;
+  n = Math.max(1, Number(n)||1);
+  const cuota = total/n, pagado = total - saldo, k = Math.min(n-1, Math.floor((pagado+1)/cuota));
+  let debidas = 0;
+  while(debidas < n && fechaCuota(primera, debidas, frec) < today()) debidas++;
+  return { numero:k+1, de:n, fecha:fechaCuota(primera,k,frec), valor:Math.min(saldo, cuota*(k+1)-pagado), vencido:Math.max(0, Math.min(saldo, cuota*debidas-pagado)) };
+}
+function planVenta(v){
+  const base = v.fechaCredito || v.fecha;
+  return base ? plan(Number(v.total)||0, saldoVenta(v), v.cuotas, fechaCuota(base,1,v.frecuencia), v.frecuencia) : null;
+}
+function planDeuda(d, col){
+  const creada = col==='prestamos' ? d.inicio : d.fecha;
+  const primera = (col==='proveedores' && d.vence) || (creada ? fechaCuota(creada,1,d.frecuencia) : '');
+  return plan(totalDeuda(d,col), saldoDeuda(d,col), col==='prestamos' ? d.meses : d.cuotas, primera, d.frecuencia);
+}
+function textoPlan(p){ return p ? `Cuota ${p.numero}/${p.de}: ${fmt(p.valor)} · vence ${p.fecha}` : ''; }
 
 /* ═══ Abonos ═══ */
 function saldoVenta(v){
@@ -1323,6 +1361,24 @@ async function abonarFactura(id){
   catch(e){ toast('No se pudo registrar: '+e.message, 'error'); }
 }
 
+function verCuotas(origen){
+  const $ = i => document.getElementById(i);
+  const nombres = { mensual:'mensuales', quincenal:'quincenales', diaria:'diarias' };
+  const texto = (n, valor, frec) => valor > 0 ? `${n} cuota(s) ${nombres[frec]} de ${fmt(valor)}` : '';
+  const num = i => Math.max(1, parseInt($(i).value)||1);
+  $('pvCalculo').textContent = texto(num('pvCuotas'), (Number($('pvMonto').value)||0)/num('pvCuotas'), $('pvFrec').value);
+  if(origen==='prMonto' || origen==='prMeses'){
+    const v = Math.round((Number($('prMonto').value)||0)/num('prMeses'));
+    $('prCuota').value = v || '';
+  }
+  const cuota = Number($('prCuota').value)||0;
+  $('prCalculo').textContent = cuota ? `${texto(num('prMeses'), cuota, $('prFrec').value)} · Total a pagar ${fmt(cuota*num('prMeses'))}` : '';
+  const total = S.ventaLineas.reduce((t,l)=>t+l.subtotal,0);
+  $('vCalculo').textContent = $('vEstadoPago').value==='credito' ? texto(num('vCuotas'), total/num('vCuotas'), $('vFrec').value) : '';
+}
+document.addEventListener('input', e => verCuotas(e.target.id));
+document.addEventListener('change', e => verCuotas(e.target.id));
+
 function renderUsuarios(){
   const esc = t => String(t||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   document.getElementById('usuariosTable').innerHTML = S.usuarios.map(u => `<tr>
@@ -1357,6 +1413,16 @@ function renderAlertas(){
   if(!S.ventas.some(v => v.fecha === hoy)) a.push(['blue', 'Recordatorio', 'Hoy no hay facturas de venta registradas.']);
   if(S.userRole === 'admin' && !S.gastos.some(g => g.fecha === hoy)) a.push(['blue', 'Recordatorio', 'Hoy no hay gastos registrados.']);
   if(creditos.length) a.push(['amber', 'Por cobrar', `${creditos.length} factura(s) a crédito por ${fmt(creditos.reduce((t,v)=>t+saldoVenta(v),0))}`]);
+  const planes = [
+    ...S.ventas.map(v => ['Factura de '+v.cliente, planVenta(v)]),
+    ...S.proveedores.map(d => ['Proveedor '+d.nombre, planDeuda(d,'proveedores')]),
+    ...S.prestamos.map(d => ['Préstamo '+d.nombre, planDeuda(d,'prestamos')])
+  ].filter(x => x[1]).sort((x,y) => x[1].fecha.localeCompare(y[1].fecha));
+  const limite = sumarDias(hoy, 7);
+  const detalle = l => l.slice(0,8).map(([n,p]) => `${esc(n)}: ${fmt(p.vencido || p.valor)} (${p.fecha})`).join('; ') + (l.length>8 ? ` y ${l.length-8} más` : '');
+  const venc = planes.filter(x => x[1].fecha < hoy), prox = planes.filter(x => x[1].fecha >= hoy && x[1].fecha <= limite);
+  if(prox.length) a.unshift(['amber', `Próximos a vencer (${prox.length})`, detalle(prox)]);
+  if(venc.length) a.unshift(['red', `Vencidas (${venc.length})`, detalle(venc)]);
   el.style.display = a.length ? 'block' : 'none';
   el.innerHTML = '<div class="card-title">Avisos</div>' + a.map(([c,t,m]) => `<div style="margin-bottom:8px"><span class="badge badge-${c}">${t}</span> ${m}</div>`).join('');
 }
@@ -2118,6 +2184,9 @@ function renderVentaForm(){
   document.getElementById('vNotas').value = '';
   document.getElementById('vCant').value = '1';
   document.getElementById('vEstadoPago').value = 'pagada';
+  document.getElementById('vCuotas').value = '1';
+  document.getElementById('vFrec').value = 'mensual';
+  setTimeout(verCuotas, 0);
 }
 
 function addLineaVenta(){
@@ -2139,6 +2208,7 @@ function addLineaVenta(){
 }
 
 function renderLineasVenta(){
+  setTimeout(verCuotas, 0);
   const tb = document.getElementById('ventaLineas');
   let total = 0;
   if(!S.ventaLineas.length){ tb.innerHTML = ''; document.getElementById('ventaTotal').textContent = '$0'; return; }
@@ -2171,7 +2241,7 @@ async function guardarVenta(){
     }
   }
 
-  await fbAdd('ventas', { cliente, fecha, notas, lineas: S.ventaLineas, total, costoTotal, estado:estadoPago, fechaCredito: estadoPago==='credito' ? fecha : null, fechaPago: estadoPago==='pagada' ? fecha : null, vendedor: S.userName || 'Sin nombre' });
+  await fbAdd('ventas', { cliente, fecha, notas, lineas: S.ventaLineas, total, costoTotal, estado:estadoPago, cuotas: parseInt(document.getElementById('vCuotas').value)||1, frecuencia: document.getElementById('vFrec').value, fechaCredito: estadoPago==='credito' ? fecha : null, fechaPago: estadoPago==='pagada' ? fecha : null, vendedor: S.userName || 'Sin nombre' });
   const msgEstado = estadoPago === 'credito' ? '(a crédito)' : '(pagada)';
   toast(`Factura guardada ${msgEstado} — ${S.ventaLineas.length} producto(s) descontados del inventario`);
   goPage('ventas');
@@ -2206,7 +2276,7 @@ function renderVentas(){
       <td>${(v.lineas||[]).length} item(s)</td>
       <td style="color:var(--green-dark);font-weight:600">${fmt(v.total)}</td>
       <td>${badgeEstado}<div style="font-size:11px;color:var(--gray-400);white-space:nowrap">${v.fechaCredito?'Crédito: '+v.fechaCredito+'<br>':''}${v.fechaPago?'Pago: '+v.fechaPago:''}</div></td>
-      <td>${esCredito ? `<div style="font-size:11px;white-space:nowrap">Abonado ${fmt(v.total-saldoVenta(v))} · Debe ${fmt(saldoVenta(v))}</div>
+      <td>${esCredito ? `<div style="font-size:11px;white-space:nowrap">Abonado ${fmt(v.total-saldoVenta(v))} · Debe ${fmt(saldoVenta(v))}<br>${textoPlan(planVenta(v))}</div>
         <button class="btn btn-sm" onclick="abonarFactura('${v._id}')">Abonar</button> ` : ''}${botonMarcarPagada}</td>
       <td><button class="btn btn-sm" onclick="descargarFacturaPorIndice(${i})" title="Descargar factura"><i class="ti ti-download"></i></button></td>
       <td>${S.userRole==='admin' ? `<button class="btn btn-danger btn-sm" onclick="eliminarFacturaPorIndice(${i})" title="Eliminar factura"><i class="ti ti-trash"></i></button>` : ''}</td>
@@ -2299,9 +2369,10 @@ async function guardarProveedor(){
   const concepto = document.getElementById('pvConcepto').value.trim();
   const estado   = document.getElementById('pvEstado').value;
   if(!nombre || !monto){ toast('Completa proveedor y monto', 'error'); return; }
-  await fbAdd('proveedores', { nombre, monto, vence, concepto, estado });
+  await fbAdd('proveedores', { nombre, monto, vence, concepto, estado, fecha: document.getElementById('pvFecha').value || today(), cuotas: parseInt(document.getElementById('pvCuotas').value)||1, frecuencia: document.getElementById('pvFrec').value });
   ['pvNombre','pvMonto','pvConcepto'].forEach(id => document.getElementById(id).value = '');
   toast('Deuda de proveedor registrada');
+  verCuotas();
 }
 
 function renderProveedores(){
@@ -2314,7 +2385,7 @@ function renderProveedores(){
     <td><input type="checkbox" class="rowChk" data-id="${p._id}" onclick="onRowCheck('pvTable')"></td>
     <td style="font-weight:500">${p.nombre}</td>
     <td>${p.concepto||'—'}</td>
-    <td style="color:var(--red-dark);font-weight:600">${fmt(p.monto)}<div style="font-size:11px">Saldo: ${fmt(saldoDeuda(p,'proveedores'))}</div></td>
+    <td style="color:var(--red-dark);font-weight:600">${fmt(p.monto)}<div style="font-size:11px">Saldo: ${fmt(saldoDeuda(p,'proveedores'))}<br>${textoPlan(planDeuda(p,'proveedores'))}${p.fecha?'<br>Creada: '+p.fecha:''}</div></td>
     <td>${p.vence||'—'}</td>
     <td>${badgeDeuda(p,'proveedores')}</td>
     <td><button class="btn btn-danger btn-sm" onclick="fbDel('proveedores','${p._id}').then(()=>toast('Eliminado'))"><i class="ti ti-trash"></i></button></td>
@@ -2332,9 +2403,10 @@ async function guardarPrestamo(){
   const inicio = document.getElementById('prInicio').value;
   const notas  = document.getElementById('prNotas').value.trim();
   if(!nombre || !monto){ toast('Completa prestamista y monto', 'error'); return; }
-  await fbAdd('prestamos', { nombre, monto, cuota, meses, inicio, notas });
+  await fbAdd('prestamos', { nombre, monto, cuota, meses, inicio, notas, frecuencia: document.getElementById('prFrec').value });
   ['prNombre','prMonto','prCuota','prMeses','prNotas'].forEach(id => document.getElementById(id).value = '');
   toast('Préstamo registrado');
+  verCuotas();
 }
 
 function renderPrestamos(){
@@ -2347,8 +2419,8 @@ function renderPrestamos(){
     <td><input type="checkbox" class="rowChk" data-id="${p._id}" onclick="onRowCheck('prTable')"></td>
     <td style="font-weight:500">${p.nombre}</td>
     <td>${fmt(p.monto)}</td>
-    <td>${fmt(p.cuota)}</td>
-    <td>${p.cuota ? Math.ceil(saldoDeuda(p,'prestamos')/p.cuota) : (p.meses||0)} meses</td>
+    <td>${fmt(p.cuota)}<div style="font-size:11px">${textoPlan(planDeuda(p,'prestamos'))}${p.inicio?'<br>Creado: '+p.inicio:''}</div></td>
+    <td>${p.cuota ? Math.ceil(saldoDeuda(p,'prestamos')/p.cuota) : (p.meses||0)} cuotas</td>
     <td style="color:var(--red-dark);font-weight:600">${fmt(saldoDeuda(p,'prestamos'))}</td>
     <td><button class="btn btn-danger btn-sm" onclick="fbDel('prestamos','${p._id}').then(()=>toast('Eliminado'))"><i class="ti ti-trash"></i></button></td>
   </tr>`).join('');
